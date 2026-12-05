@@ -1,0 +1,16 @@
+{% extends "accounts/auth_base.html" %}
+
+{% block title %}Log in | DPS Workspace{% endblock %}
+
+{% block auth_content %}
+{{ auth_initial_data|json_script:"auth-initial-data" }}
+{{ auth_server_errors|json_script:"auth-server-errors" }}
+
+<div
+    id="login-app"
+    data-csrf-token="{{ csrf_token }}"
+    data-action-url="{% url 'accounts:login' %}"
+    data-register-url="{% url 'accounts:register' %}"
+    data-next-url="{{ next|default:'' }}"
+></div>
+{% endblock %}

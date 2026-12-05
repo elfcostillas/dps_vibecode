@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Home | DPS Workspace{% endblock %}
+
+{% block content %}
+<section class="hero card">
+    <span class="eyebrow">Full-Stack Django 6</span>
+    <h1>Organize projects, track tasks, and ship faster.</h1>
+    <p class="lead">
+        DPS Workspace is a full-stack Django web application with user authentication,
+        project grouping, searchable task management, and Django Admin integration.
+    </p>
+    <div class="hero-actions">
+        {% if user.is_authenticated %}
+            <a href="{% url 'workspace:dashboard' %}" class="btn btn-primary">Go to Dashboard</a>
+            <a href="{% url 'workspace:task_create' %}" class="btn btn-secondary">New Task</a>
+        {% else %}
+            <a href="{% url 'accounts:register' %}" class="btn btn-primary">Get Started</a>
+            <a href="{% url 'accounts:login' %}" class="btn btn-secondary">Log in</a>
+        {% endif %}
+    </div>
+</section>
+
+<section class="grid-3 mt-lg">
+    <div class="card">
+        <h3>Authentication</h3>
+        <p class="muted">Built-in registration, login, CSRF-protected logout, and per-user data isolation.</p>
+    </div>
+    <div class="card">
+        <h3>Projects &amp; Tasks</h3>
+        <p class="muted">Full CRUD workflows with priorities, due dates, search, status filters, and quick toggles.</p>
+    </div>
+    <div class="card">
+        <h3>SQLite &amp; Admin</h3>
+        <p class="muted">Zero-setup SQLite persistence paired with a customized Django Admin interface.</p>
+    </div>
+</section>
+{% endblock %}

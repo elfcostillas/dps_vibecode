@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard | DPS Workspace{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Dashboard</h1>
+        <p class="muted">
+            Welcome back, {{ user.username }}{% if user.profile %} &middot; {{ user.profile.get_role_display }}{% endif %}.
+        </p>
+    </div>
+    <div class="actions">
+        <a href="{% url 'workspace:project_create' %}" class="btn btn-secondary">New Project</a>
+        <a href="{% url 'workspace:task_create' %}" class="btn btn-primary">New Task</a>
+    </div>
+</div>
+
+<section class="stats-grid">
+    <div class="card stat-card">
+        <span class="stat-label">Total Tasks</span>
+        <strong class="stat-value">{{ stats.total }}</strong>
+    </div>
+    <div class="card stat-card">
+        <span class="stat-label">To Do</span>
+        <strong class="stat-value">{{ stats.todo }}</strong>
+    </div>
+    <div class="card stat-card">
+        <span class="stat-label">In Progress</span>
+        <strong class="stat-value">{{ stats.in_progress }}</strong>
+    </div>
+    <div class="card stat-card">
+        <span class="stat-label">Done</span>
+        <strong class="stat-value">{{ stats.done }}</strong>
+    </div>
+    <div class="card stat-card">
+        <span class="stat-label">Overdue</span>
+        <strong class="stat-value {% if stats.overdue %}text-danger{% endif %}">{{ stats.overdue }}</strong>
+    </div>
+</section>
+
+<section class="dashboard-grid mt-lg">
+    <div class="card">
+        <div class="section-header">
+            <h2>Recent Tasks</h2>
+            <a href="{% url 'workspace:task_list' %}">View all</a>
+        </div>
+        {% if recent_tasks %}
+            <ul class="item-list">
+                {% for task in recent_tasks %}
+                    <li class="item-row">
+                        <div>
+                            <a href="{% url 'workspace:task_detail' task.pk %}" class="item-title">{{ task.title }}</a>
+                            <div class="item-meta">
+                                <span class="badge badge-{{ task.status }}">{{ task.get_status_display }}</span>
+                                <span class="badge badge-priority-{{ task.priority }}">{{ task.get_priority_display }}</span>
+                                {% if task.project %}
+                                    <span>{{ task.project.name }}</span>
+                                {% endif %}
+                                {% if task.due_date %}
+                                    <span class="{% if task.is_overdue %}text-danger{% endif %}">Due {{ task.due_date }}</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <form method="post" action="{% url 'workspace:task_toggle' task.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.path }}">
+                            <button type="submit" class="btn btn-ghost btn-sm">Advance</button>
+                        </form>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="muted">No tasks yet. <a href="{% url 'workspace:task_create' %}">Create your first task</a>.</p>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <div class="section-header">
+            <h2>Projects</h2>
+            <a href="{% url 'workspace:project_list' %}">Manage</a>
+        </div>
+        {% if projects %}
+            <ul class="item-list">
+                {% for project in projects %}
+                    <li class="item-row">
+                        <div>
+                            <a href="{% url 'workspace:task_list' %}?project={{ project.pk }}" class="item-title">{{ project.name }}</a>
+                            <div class="item-meta">{{ project.task_count }} task{{ project.task_count|pluralize }}</div>
+                        </div>
+                        <a href="{% url 'workspace:project_edit' project.pk %}" class="btn btn-ghost btn-sm">Edit</a>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="muted">No projects yet. <a href="{% url 'workspace:project_create' %}">Create a project</a>.</p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

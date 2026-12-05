@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}Delete Task | DPS Workspace{% endblock %}
+
+{% block content %}
+<div class="card form-card">
+    <h1>Delete Task</h1>
+    <p>Are you sure you want to delete <strong>{{ task.title }}</strong>? This action cannot be undone.</p>
+
+    <form method="post">
+        {% csrf_token %}
+        <div class="actions mt-md">
+            <button type="submit" class="btn btn-danger">Confirm Delete</button>
+            <a href="{% url 'workspace:task_detail' task.pk %}" class="btn btn-ghost">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}{{ task.title }} | DPS Workspace{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>{{ task.title }}</h1>
+        <div class="item-meta">
+            <span class="badge badge-{{ task.status }}">{{ task.get_status_display }}</span>
+            <span class="badge badge-priority-{{ task.priority }}">{{ task.get_priority_display }}</span>
+            {% if task.project %}
+                <span>Project: {{ task.project.name }}</span>
+            {% endif %}
+            {% if task.due_date %}
+                <span class="{% if task.is_overdue %}text-danger{% endif %}">Due {{ task.due_date }}</span>
+            {% endif %}
+        </div>
+    </div>
+    <div class="actions">
+        <form method="post" action="{% url 'workspace:task_toggle' task.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.path }}">
+            <button type="submit" class="btn btn-ghost">Advance Status</button>
+        </form>
+        <a href="{% url 'workspace:task_edit' task.pk %}" class="btn btn-secondary">Edit</a>
+        <a href="{% url 'workspace:task_delete' task.pk %}" class="btn btn-danger">Delete</a>
+    </div>
+</div>
+
+<div class="card">
+    <h3>Description</h3>
+    {% if task.description %}
+        <p class="preserve-lines">{{ task.description }}</p>
+    {% else %}
+        <p class="muted">No description provided.</p>
+    {% endif %}
+    <hr>
+    <p class="muted small">
+        Created {{ task.created_at|date:"M d, Y H:i" }} &middot; Updated {{ task.updated_at|date:"M d, Y H:i" }}
+    </p>
+</div>
+
+<p class="mt-md"><a href="{% url 'workspace:task_list' %}">&larr; Back to tasks</a></p>
+{% endblock %}

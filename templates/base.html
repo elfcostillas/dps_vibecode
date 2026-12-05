@@ -1,0 +1,91 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}DPS Workspace{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=35">
+    <link rel="stylesheet" href="{% static 'vendor/fontawesome/css/all.min.css' %}?v=1">
+</head>
+<body{% block body_class %}{% endblock %}>
+    <header class="navbar">
+        <div class="container navbar-inner">
+            <a class="brand" href="{% url 'workspace:home' %}">DPS Workspace</a>
+            <nav class="nav-links">
+                {% if user.is_authenticated %}
+                    <a href="{% url 'workspace:dashboard' %}">Dashboard</a>
+                    {% for item in menu_navigation %}
+                        <details class="nav-dropdown">
+                            <summary class="nav-dropdown-toggle">
+                                {% if item.main.icon %}<i class="{{ item.main.icon }}" aria-hidden="true"></i>{% endif %}
+                                {{ item.main.description }}
+                            </summary>
+                            <div class="nav-dropdown-menu">
+                                {% for sub in item.subs %}
+                                    <a href="{{ sub.href }}">
+                                        <span class="nav-icon" aria-hidden="true">{% if sub.icon %}<i class="{{ sub.icon }}"></i>{% endif %}</span>
+                                        {{ sub.description }}
+                                    </a>
+                                {% endfor %}
+                            </div>
+                        </details>
+                    {% endfor %}
+                    {% if user.is_superuser or user.profile.role == 'administrator' %}
+                        <a href="{% url 'accounts:manage_user_roles' %}">Manage Users</a>
+                    {% endif %}
+                    {% if user.is_staff %}
+                        <a href="{% url 'admin:index' %}">Admin</a>
+                    {% endif %}
+                    <span class="nav-user">
+                        Hi, {{ user.username }}
+                        {% if user.profile %}
+                            <span class="badge badge-in_progress">{{ user.profile.get_role_display }}</span>
+                        {% endif %}
+                    </span>
+                    <form method="post" action="{% url 'accounts:logout' %}" class="inline-form">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-ghost btn-sm">Log out</button>
+                    </form>
+                {% else %}
+                    <a href="{% url 'accounts:login' %}">Log in</a>
+                    <a href="{% url 'accounts:register' %}" class="btn btn-primary btn-sm">Sign up</a>
+                {% endif %}
+            </nav>
+        </div>
+    </header>
+
+    <main class="container main-content{% block main_class %}{% endblock %}">
+        {% if messages %}
+            <div class="messages">
+                {% for message in messages %}
+                    <div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="footer">
+        <div class="container">
+            <p>DPS Full-Stack Django Application</p>
+        </div>
+    </footer>
+
+    <script>
+        document.querySelectorAll('.nav-dropdown').forEach((dropdown) => {
+            dropdown.addEventListener('toggle', () => {
+                if (!dropdown.open) {
+                    return;
+                }
+                document.querySelectorAll('.nav-dropdown[open]').forEach((other) => {
+                    if (other !== dropdown) {
+                        other.open = false;
+                    }
+                });
+            });
+        });
+    </script>
+</body>
+</html>

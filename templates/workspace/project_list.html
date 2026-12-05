@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Projects | DPS Workspace{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Projects</h1>
+        <p class="muted">Group related tasks together.</p>
+    </div>
+    <a href="{% url 'workspace:project_create' %}" class="btn btn-primary">New Project</a>
+</div>
+
+<div class="grid-3">
+    {% for project in projects %}
+        <div class="card">
+            <h3><a href="{% url 'workspace:task_list' %}?project={{ project.pk }}">{{ project.name }}</a></h3>
+            <p class="muted">{{ project.description|default:"No description."|truncatewords:24 }}</p>
+            <p class="small muted">{{ project.task_count }} task{{ project.task_count|pluralize }}</p>
+            <div class="actions mt-md">
+                <a href="{% url 'workspace:project_edit' project.pk %}" class="btn btn-secondary btn-sm">Edit</a>
+                <a href="{% url 'workspace:project_delete' project.pk %}" class="btn btn-danger btn-sm">Delete</a>
+            </div>
+        </div>
+    {% empty %}
+        <div class="card">
+            <p class="muted">No projects yet. <a href="{% url 'workspace:project_create' %}">Create your first project</a>.</p>
+        </div>
+    {% endfor %}
+</div>
+{% endblock %}

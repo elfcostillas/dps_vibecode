@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+
+{% block title %}Approved Schedules | DPS Workspace{% endblock %}
+
+{% block main_class %} main-full{% endblock %}
+{% block body_class %} class="page-full"{% endblock %}
+
+{% block content %}
+<div class="page-header page-header-min">
+    <div>
+        <h1>Approved Schedules</h1>
+        <p class="muted">Approved schedules modified on the selected date.</p>
+    </div>
+</div>
+
+<form method="get" class="card filter-bar-date">
+    <label class="date-field">
+        <span class="stat-label">Modified date</span>
+        <input type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" onchange="this.form.submit()">
+    </label>
+    <button type="submit" class="btn btn-primary">Show</button>
+    <span class="muted">{{ schedule_count }} schedule{{ schedule_count|pluralize }} found</span>
+</form>
+
+{% if pour_totals %}
+    <div class="stats-grid pour-cards">
+        {% for item in pour_totals %}
+            <div class="card pour-card">
+                <span class="stat-label">{{ item.pour_type }}</span>
+                <span class="stat-value">{{ item.total_volume|floatformat:"-2" }} m³</span>
+            </div>
+        {% endfor %}
+        <div class="card pour-card pour-card-total">
+            <span class="stat-label">Overall</span>
+            <span class="stat-value">{{ overall_total|floatformat:"-2" }} m³</span>
+        </div>
+    </div>
+{% endif %}
+
+<div class="card card-table mt-md">
+    {% if schedules %}
+        {% for group in plant_groups %}
+            <h2 class="plant-heading">{{ group.plant|default:"Unassigned" }}</h2>
+            <div class="table-wrap">
+                <table class="data-table schedule-table">
+                    <colgroup>
+                        <col style="width: 220px">
+                        <col style="width: 145px">
+                        <col style="width: 80px">
+                        <col style="width: 140px">
+                        <col style="width: 75px">
+                        <col style="width: 150px">
+                        <col style="width: 80px">
+                        <col style="width: 120px">
+                        <col style="width: 130px">
+                        <col style="width: 105px">
+                        <col style="width: 145px">
+                        <col style="width: 95px">
+                        <col style="width: 80px">
+                        <col style="width: 95px">
+                        <col style="width: 85px">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th>Customer / Project</th>
+                            <th>Contract / PO</th>
+                            <th>Vibrator<br>Sampler</th>
+                            <th>ACCTG Remarks</th>
+                            <th>Time (hours)</th>
+                            <th>Remarks</th>
+                            <th>Volume</th>
+                            <th class="th-plain">Concrete Design<br><span class="th-sub">(PSI,MSA,C,S)</span></th>
+                            <th>Formula Code</th>
+                            <th>Pouring Type</th>
+                            <th>Structure</th>
+                            <th>Service Engr</th>
+                            <th>QA Rep</th>
+                            <th>Sales Engr</th>
+                            <th>Form</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for schedule in group.schedules %}
+                            <tr>
+                                <td class="customer-cell">
+                                    <span class="item-title" title="{{ schedule.cust_name|default:'' }}">{{ schedule.cust_name|default:"—" }}</span>
+                                    <span class="cell-sub">
+                                        {{ schedule.proj_name|default:"—" }}{% if schedule.proj_code %} · {{ schedule.proj_code }}{% endif %}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="cell-line">Contract # : {{ schedule.contract_no|default:"—" }}</span>
+                                    <span class="cell-line cell-sub">PO # : {{ schedule.po_no|default:"—" }}</span>
+                                </td>
+                                <td>{{ schedule.act_vib_use|default:"—" }}</td>
+                                <td class="cell-note">{{ schedule.acctg_remarks|default:"—" }}</td>
+                                <td>
+                                    {% if schedule.modified_time %}
+                                        {% if schedule.modified_time|length == 4 %}
+                                            {{ schedule.modified_time|slice:":2" }}:{{ schedule.modified_time|slice:"2:" }}
+                                        {% else %}
+                                            {{ schedule.modified_time }}
+                                        {% endif %}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
+                                <td class="cell-note">{{ schedule.remarks|default:"—" }}</td>
+                                <td>{{ schedule.batch_vol|default:"—" }}</td>
+                                <td class="cell-nowrap">
+                                    <span class="design-grid">
+                                        <span>{{ schedule.book_psi|default:"—" }}</span>
+                                        <span>{{ schedule.book_msa|default:"—" }}</span>
+                                        <span>{{ schedule.book_cd|default:"—" }}</span>
+                                        <span>{{ schedule.book_sp|default:"—" }}</span>
+                                    </span>
+                                </td>
+                                <td class="cell-nowrap">
+                                    <span class="cell-line">Plant 3 : {{ schedule.f_code1|default:"—" }}</span>
+                                    <span class="cell-line">Plant 4 : {{ schedule.f_code2|default:"—" }}</span>
+                                    <span class="cell-line">Plant 5 : {{ schedule.f_code3|default:"—" }}</span>
+                                </td>
+                                <td>{{ schedule.pour_type|default:"—" }}</td>
+                                <td class="cell-note">{{ schedule.structure|default:"—" }}</td>
+                                <td>{{ schedule.service_engr|default:"—" }}</td>
+                                <td>{{ schedule.qa_rep|default:"—" }}</td>
+                                <td>{{ schedule.special_se|default:"—" }}</td>
+                                <td class="cell-nowrap">
+                                    {% if schedule.form_type or schedule.form_no %}
+                                        {{ schedule.form_type|default:"" }}{% if schedule.form_type and schedule.form_no %}-{% endif %}{{ schedule.form_no|default:"" }}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr class="plant-total-row">
+                            <td colspan="6">Total — {{ group.plant|default:"Unassigned" }}</td>
+                            <td>{{ group.total_volume|floatformat:"-2" }} m³</td>
+                            <td colspan="8"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        {% endfor %}
+    {% else %}
+        <p class="muted">No schedules were modified on {{ selected_date|date:"F j, Y" }}.</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Account | DPS Workspace{% endblock %}
+
+{% block content %}
+<div class="card form-card form-card-wide">
+    <div class="section-header">
+        <div>
+            <h1>Edit Account</h1>
+            <p class="muted">{{ managed_user.username }}</p>
+        </div>
+        <a href="{% url 'accounts:manage_user_roles' %}" class="btn btn-ghost">Back to Users</a>
+    </div>
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+            <div class="field-errors">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        {% for field in form %}
+            {% if field.name == 'password1' %}
+                <hr class="mt-lg">
+                <h2>Change Password</h2>
+                <p class="muted small">Optional. Leave both password fields blank to keep the current password.</p>
+            {% endif %}
+            <div class="form-group">
+                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.help_text %}
+                    <span class="help-text">{{ field.help_text }}</span>
+                {% endif %}
+                {% if field.errors %}
+                    <div class="field-errors">{{ field.errors }}</div>
+                {% endif %}
+            </div>
+        {% endfor %}
+
+        <div class="actions">
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+            <a href="{% url 'accounts:manage_user_roles' %}" class="btn btn-ghost">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

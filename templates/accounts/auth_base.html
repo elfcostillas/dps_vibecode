@@ -1,0 +1,90 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Account | DPS Workspace{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'dist/auth.css' %}">
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
+    <div class="min-h-screen flex flex-col lg:grid lg:grid-cols-2">
+        <!-- Desktop Brand Panel -->
+        <aside class="hidden lg:flex flex-col justify-between bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-900 text-white p-12 relative overflow-hidden">
+            <div class="absolute -top-24 -right-24 h-80 w-80 rounded-full bg-blue-500/20 blur-3xl pointer-events-none"></div>
+            <div class="absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none"></div>
+
+            <div class="relative z-10">
+                <a href="{% url 'workspace:home' %}" class="inline-flex items-center gap-2.5 text-xl font-bold tracking-tight text-white hover:text-blue-200 transition-colors">
+                    <span class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-sm font-extrabold shadow-lg shadow-blue-600/30">DPS</span>
+                    <span>DPS Workspace</span>
+                </a>
+            </div>
+
+            <div class="relative z-10 max-w-md space-y-6">
+                <span class="inline-flex items-center rounded-full bg-blue-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-blue-200 ring-1 ring-inset ring-blue-400/30">
+                    Full-Stack Django &amp; MariaDB
+                </span>
+                <h2 class="text-3xl font-bold leading-tight tracking-tight">
+                    Manage projects, prioritize tasks, and keep your team aligned.
+                </h2>
+                <p class="text-slate-300 text-base leading-relaxed">
+                    Sign in or create an account to access your personal workspace dashboard, track due dates, and filter tasks across projects.
+                </p>
+                <ul class="space-y-3 text-sm text-slate-200 pt-2">
+                    <li class="flex items-center gap-3">
+                        <span class="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300 text-xs">&#10003;</span>
+                        <span>Scoped per-user projects and task lists</span>
+                    </li>
+                    <li class="flex items-center gap-3">
+                        <span class="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300 text-xs">&#10003;</span>
+                        <span>Priority badges, due-date tracking &amp; quick status updates</span>
+                    </li>
+                    <li class="flex items-center gap-3">
+                        <span class="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300 text-xs">&#10003;</span>
+                        <span>Responsive experience across mobile and desktop</span>
+                    </li>
+                </ul>
+            </div>
+
+            <div class="relative z-10 text-xs text-slate-400">
+                &copy; DPS Workspace
+            </div>
+        </aside>
+
+        <!-- Responsive Form Column (Mobile + Desktop) -->
+        <main class="flex-1 flex flex-col justify-between px-4 py-6 sm:px-8 sm:py-10 lg:px-14 lg:py-12">
+            <!-- Mobile Header -->
+            <header class="flex items-center justify-between lg:justify-end">
+                <a href="{% url 'workspace:home' %}" class="inline-flex items-center gap-2 font-bold text-slate-900 lg:hidden">
+                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-xs font-extrabold text-white">DPS</span>
+                    <span>DPS Workspace</span>
+                </a>
+                <a href="{% url 'workspace:home' %}" class="text-sm font-medium text-slate-600 hover:text-blue-600 transition-colors">
+                    &larr; Back to Home
+                </a>
+            </header>
+
+            <div class="my-auto w-full max-w-md mx-auto py-8">
+                {% if messages %}
+                    <div class="mb-5 space-y-2">
+                        {% for message in messages %}
+                            <div class="rounded-xl border px-4 py-3 text-sm font-medium {% if 'error' in message.tags %}border-red-200 bg-red-50 text-red-700{% elif 'success' in message.tags %}border-emerald-200 bg-emerald-50 text-emerald-700{% else %}border-blue-200 bg-blue-50 text-blue-700{% endif %}">
+                                {{ message }}
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                {% block auth_content %}{% endblock %}
+            </div>
+
+            <footer class="text-center text-xs text-slate-400 lg:text-right">
+                Protected by Django CSRF &amp; session authentication
+            </footer>
+        </main>
+    </div>
+
+    <script type="module" src="{% static 'dist/auth.js' %}"></script>
+</body>
+</html>

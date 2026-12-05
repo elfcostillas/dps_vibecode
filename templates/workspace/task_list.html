@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}Tasks | DPS Workspace{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Tasks</h1>
+        <p class="muted">Search, filter, and update your tasks.</p>
+    </div>
+    <a href="{% url 'workspace:task_create' %}" class="btn btn-primary">New Task</a>
+</div>
+
+<form method="get" class="card filter-bar">
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="Search tasks...">
+    <select name="status">
+        <option value="">All statuses</option>
+        {% for value, label in status_choices %}
+            <option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <select name="priority">
+        <option value="">All priorities</option>
+        {% for value, label in priority_choices %}
+            <option value="{{ value }}" {% if filters.priority == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <select name="project">
+        <option value="">All projects</option>
+        {% for project in projects %}
+            <option value="{{ project.pk }}" {% if filters.project == project.pk|stringformat:"s" %}selected{% endif %}>
+                {{ project.name }}
+            </option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-secondary">Filter</button>
+    <a href="{% url 'workspace:task_list' %}" class="btn btn-ghost">Reset</a>
+</form>
+
+<div class="card mt-md">
+    {% if tasks %}
+        <ul class="item-list">
+            {% for task in tasks %}
+                <li class="item-row">
+                    <div>
+                        <a href="{% url 'workspace:task_detail' task.pk %}" class="item-title">{{ task.title }}</a>
+                        <div class="item-meta">
+                            <span class="badge badge-{{ task.status }}">{{ task.get_status_display }}</span>
+                            <span class="badge badge-priority-{{ task.priority }}">{{ task.get_priority_display }}</span>
+                            {% if task.project %}
+                                <span>{{ task.project.name }}</span>
+                            {% endif %}
+                            {% if task.due_date %}
+                                <span class="{% if task.is_overdue %}text-danger{% endif %}">Due {{ task.due_date }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="actions">
+                        <form method="post" action="{% url 'workspace:task_toggle' task.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            <button type="submit" class="btn btn-ghost btn-sm">Advance</button>
+                        </form>
+                        <a href="{% url 'workspace:task_edit' task.pk %}" class="btn btn-secondary btn-sm">Edit</a>
+                        <a href="{% url 'workspace:task_delete' task.pk %}" class="btn btn-danger btn-sm">Delete</a>
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+
+        {% if is_paginated %}
+            <div class="pagination">
+                {% if page_obj.has_previous %}
+                    <a href="?page={{ page_obj.previous_page_number }}&q={{ filters.q|urlencode }}&status={{ filters.status|urlencode }}&priority={{ filters.priority|urlencode }}&project={{ filters.project|urlencode }}" class="btn btn-ghost btn-sm">Previous</a>
+                {% endif %}
+                <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                {% if page_obj.has_next %}
+                    <a href="?page={{ page_obj.next_page_number }}&q={{ filters.q|urlencode }}&status={{ filters.status|urlencode }}&priority={{ filters.priority|urlencode }}&project={{ filters.project|urlencode }}" class="btn btn-ghost btn-sm">Next</a>
+                {% endif %}
+            </div>
+        {% endif %}
+    {% else %}
+        <p class="muted">No matching tasks found. <a href="{% url 'workspace:task_create' %}">Create a task</a>.</p>
+    {% endif %}
+</div>
+{% endblock %}

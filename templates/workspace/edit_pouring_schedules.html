@@ -1,0 +1,370 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Pouring Schedules | DPS Workspace{% endblock %}
+
+{% block main_class %} main-full{% endblock %}
+{% block body_class %} class="page-full"{% endblock %}
+
+{% block content %}
+<div class="page-header page-header-min">
+    <div>
+        <h1>Edit Pouring Schedules</h1>
+        <p class="muted">Schedules modified on the selected date.</p>
+    </div>
+</div>
+
+<form method="get" class="card filter-bar-date">
+    <label class="date-field">
+        <span class="stat-label">Modified date</span>
+        <input type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" onchange="this.form.submit()">
+    </label>
+    <button type="submit" class="btn btn-primary">Show</button>
+    <span class="muted">
+        {{ schedule_count }} schedule{{ schedule_count|pluralize }} found
+        &middot; {{ approved_count }} fully approved
+    </span>
+</form>
+
+{% if pour_totals %}
+    <div class="stats-grid pour-cards">
+        {% for item in pour_totals %}
+            <div class="card pour-card">
+                <span class="stat-label">{{ item.pour_type }}</span>
+                <span class="stat-value">{{ item.total_volume|floatformat:"-2" }} m³</span>
+            </div>
+        {% endfor %}
+        <div class="card pour-card pour-card-total">
+            <span class="stat-label">Overall</span>
+            <span class="stat-value">{{ overall_total|floatformat:"-2" }} m³</span>
+        </div>
+    </div>
+{% endif %}
+
+<div class="card card-table mt-md">
+    {% if schedules %}
+        {% for group in plant_groups %}
+            <h2 class="plant-heading">{{ group.plant|default:"Unassigned" }}</h2>
+            <div class="table-wrap">
+                <table class="data-table edit-schedule-table">
+                    <colgroup>
+                        <col style="width: 18%">
+                        <col style="width: 10%">
+                        <col style="width: 7%">
+                        <col style="width: 10%">
+                        <col style="width: 8%">
+                        <col style="width: 6%">
+                        <col style="width: 13%">
+                        <col style="width: 9%">
+                        <col style="width: 9%">
+                        <col style="width: 10%">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th>Customer / Project</th>
+                            <th>Contract / PO</th>
+                            <th>Pouring Type</th>
+                            <th>Structure</th>
+                            <th>Schedule</th>
+                            <th>Volume</th>
+                            <th>Design Mix<br><span class="th-sub">(PSI, MSA, C, S)</span></th>
+                            <th>Design Status</th>
+                            <th>Form #</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for schedule in group.schedules %}
+                            <tr class="{{ schedule.design_row_class }}">
+                                <td class="customer-cell">
+                                    <span class="item-title" title="{{ schedule.cust_name|default:'' }}">{% if schedule.priority_no is not None %}{{ schedule.priority_no }} - {% endif %}{{ schedule.cust_name|default:"—" }}</span>
+                                    <span class="cell-sub">
+                                        {{ schedule.proj_name|default:"—" }}{% if schedule.proj_code %} · {{ schedule.proj_code }}{% endif %}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="cell-line">Contract # : {{ schedule.contract_no|default:"—" }}</span>
+                                    <span class="cell-line cell-sub">PO # : {{ schedule.po_no|default:"—" }}</span>
+                                </td>
+                                <td>{{ schedule.pour_type|default:"—" }}</td>
+                                <td class="cell-note">{{ schedule.structure|default:"—" }}</td>
+                                <td class="cell-nowrap">
+                                    <span class="cell-line">{{ schedule.sched_date|date:"M j, Y"|default:"—" }}</span>
+                                    <span class="cell-line cell-sub">{{ schedule.sched_time|default:"—" }}</span>
+                                </td>
+                                <td>{{ schedule.batch_vol|default_if_none:"—" }}</td>
+                                <td class="cell-nowrap">
+                                    <span class="design-mix">{{ schedule.book_psi|default:"—" }} · {{ schedule.book_msa|default:"—" }} · {{ schedule.book_cd|default:"—" }} · {{ schedule.book_sp|default:"—" }}</span>
+                                </td>
+                                <td class="cell-nowrap">{{ schedule.design_status|default:"—" }}</td>
+                                <td class="cell-nowrap">{{ schedule.form_no|default:"—" }}</td>
+                                <td class="cell-nowrap">
+                                    <div class="row-actions">
+                                        {% if schedule.can_approve_coor %}
+                                            <form method="post" class="inline-form">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="action" value="approve">
+                                                <input type="hidden" name="o202_id" value="{{ schedule.o202_id }}">
+                                                <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+                                                <button type="submit" class="btn btn-primary btn-sm">Approve</button>
+                                            </form>
+                                        {% endif %}
+                                        {% if schedule.can_edit_schedule %}
+                                            <button type="button" class="btn btn-ghost btn-sm" data-editor="{{ schedule.editor_data }}" data-schedule-id="{{ schedule.o202_id }}">Edit</button>
+                                        {% endif %}
+                                        {% if not schedule.can_approve_coor and not schedule.can_edit_schedule %}
+                                            <span class="muted">{{ schedule.coor_status|default:"—" }}</span>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr class="plant-total-row">
+                            <td colspan="5">Total — {{ group.plant|default:"Unassigned" }}</td>
+                            <td>{{ group.total_volume|floatformat:"-2" }} m³</td>
+                            <td></td>
+                            <td></td>
+                            <td></td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        {% endfor %}
+    {% else %}
+        <p class="muted">No schedules were modified on {{ selected_date|date:"F j, Y" }}.</p>
+    {% endif %}
+</div>
+
+<div id="schedule-editor-popover" class="editor-popover" role="dialog" aria-modal="false" hidden>
+    <span class="editor-popover-arrow" aria-hidden="true"></span>
+    <form method="post" class="schedule-editor">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="edit">
+        <input type="hidden" name="o202_id" value="">
+        <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+        <header class="editor-popover-header">
+            <div>
+                <h2>Edit schedule</h2>
+                <p class="muted editor-popover-subtitle"></p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" data-close-editor>Close</button>
+        </header>
+        <div class="editor-grid">
+            <label class="editor-field">
+                <span>Pouring</span>
+                <input type="text" name="pour_type" maxlength="25">
+            </label>
+            <label class="editor-field editor-field-wide">
+                <span>Structure</span>
+                <input type="text" name="structure" maxlength="250">
+            </label>
+            <label class="editor-field">
+                <span>Vibrator</span>
+                <select name="act_vib_use">
+                    <option value="">—</option>
+                    <option value="N/A">N/A</option>
+                    <option value="WVU">With Vibrator Used</option>
+                    <option value="WVN">With Vibrator Not Used</option>
+                </select>
+            </label>
+            <label class="editor-field">
+                <span>Sampler</span>
+                <input type="text" name="act_vib_qc" maxlength="5">
+            </label>
+            <label class="editor-field editor-field-wide">
+                <span>Remarks</span>
+                <input type="text" name="remarks" maxlength="150">
+            </label>
+            <label class="editor-field">
+                <span>Design Status</span>
+                <select name="design_status">
+                    <option value="">—</option>
+                    <option value="Okay">Okay</option>
+                    <option value="Cancelled">Cancelled</option>
+                    <option value="Insert">Insert</option>
+                    <option value="Re-Sched">Re-Sched</option>
+                    <option value="Pending">Pending</option>
+                    <option value="For Confirmation">For Confirmation</option>
+                </select>
+            </label>
+            <label class="editor-field">
+                <span>Pipes</span>
+                <input type="text" name="add_pipes" maxlength="100">
+            </label>
+            <label class="editor-field">
+                <span>Vibrator (additional)</span>
+                <input type="text" name="add_vibrator" maxlength="20">
+            </label>
+            <label class="editor-field">
+                <span>Slump Cone</span>
+                <input type="text" name="add_slumpcone" maxlength="5">
+            </label>
+            <label class="editor-field">
+                <span>Beam Molds</span>
+                <input type="text" name="add_beam" maxlength="5">
+            </label>
+            <label class="editor-field editor-field-wide">
+                <span>Other remarks</span>
+                <input type="text" name="add_others" maxlength="100">
+            </label>
+            <label class="editor-field">
+                <span>Vibrator No.</span>
+                <input type="number" name="vibrator_no" min="0" max="999999" step="1" required>
+            </label>
+            <label class="editor-field">
+                <span>Pump Charge No.</span>
+                <input type="number" name="pumpcharge_no" min="0" max="999999" step="1" required>
+            </label>
+        </div>
+        <div class="editor-actions">
+            <button type="submit" class="btn btn-primary btn-sm">Save</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-close-editor>Cancel</button>
+        </div>
+    </form>
+</div>
+
+<script>
+(function () {
+    const popover = document.getElementById('schedule-editor-popover');
+    if (!popover) {
+        return;
+    }
+
+    const arrow = popover.querySelector('.editor-popover-arrow');
+    const form = popover.querySelector('form');
+    const subtitle = popover.querySelector('.editor-popover-subtitle');
+    let activeButton = null;
+
+    const setField = (name, value) => {
+        const field = form.elements.namedItem(name);
+        if (!field) {
+            return;
+        }
+        if (field.tagName === 'SELECT' && value) {
+            const hasOption = Array.from(field.options).some(
+                (option) => option.value === value
+            );
+            if (!hasOption) {
+                field.add(new Option(value, value));
+            }
+        }
+        field.value = value;
+    };
+
+    const positionPopover = (button) => {
+        const gap = 10;
+        const margin = 12;
+        const rect = button.getBoundingClientRect();
+        const width = popover.offsetWidth;
+        const height = popover.offsetHeight;
+
+        const left = margin;
+        const fitsBelow =
+            rect.bottom + gap + height <= window.innerHeight - margin;
+        let top = fitsBelow ? rect.bottom + gap : rect.top - gap - height;
+        top = Math.max(margin, Math.min(top, window.innerHeight - height - margin));
+
+        popover.style.left = left + 'px';
+        popover.style.top = top + 'px';
+        popover.dataset.placement = top <= rect.top ? 'top' : 'bottom';
+
+        const arrowLeft = Math.max(
+            18,
+            Math.min(rect.left + rect.width / 2 - left, width - 18)
+        );
+        arrow.style.left = arrowLeft + 'px';
+    };
+
+    const hidePopover = () => {
+        popover.hidden = true;
+        if (activeButton) {
+            activeButton.setAttribute('aria-expanded', 'false');
+            activeButton = null;
+        }
+    };
+
+    const openPopover = (button) => {
+        const data = JSON.parse(button.dataset.editor);
+        Object.keys(data).forEach((name) => setField(name, data[name]));
+        setField('o202_id', button.dataset.scheduleId);
+        subtitle.textContent = [data.cust_name, data.proj_name]
+            .filter(Boolean)
+            .join(' — ');
+        if (activeButton && activeButton !== button) {
+            activeButton.setAttribute('aria-expanded', 'false');
+        }
+        popover.hidden = false;
+        positionPopover(button);
+        activeButton = button;
+        button.setAttribute('aria-expanded', 'true');
+    };
+
+    document.querySelectorAll('[data-editor]').forEach((button) => {
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.setAttribute('aria-expanded', 'false');
+        button.addEventListener('click', () => {
+            if (activeButton === button && !popover.hidden) {
+                hidePopover();
+            } else {
+                openPopover(button);
+            }
+        });
+    });
+
+    popover.querySelectorAll('[data-close-editor]').forEach((button) => {
+        button.addEventListener('click', hidePopover);
+    });
+
+    document.addEventListener('click', (event) => {
+        if (popover.hidden) {
+            return;
+        }
+        if (
+            popover.contains(event.target) ||
+            event.target.closest('[data-editor]')
+        ) {
+            return;
+        }
+        hidePopover();
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !popover.hidden) {
+            hidePopover();
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        if (!popover.hidden) {
+            hidePopover();
+        }
+    });
+
+    window.addEventListener(
+        'scroll',
+        (event) => {
+            if (popover.hidden) {
+                return;
+            }
+            if (event.target instanceof Node && popover.contains(event.target)) {
+                return;
+            }
+            hidePopover();
+        },
+        true
+    );
+
+    const editId = new URLSearchParams(window.location.search).get('edit');
+    if (editId) {
+        const button = document.querySelector(
+            '[data-schedule-id="' + editId + '"]'
+        );
+        if (button) {
+            openPopover(button);
+        }
+    }
+})();
+</script>
+{% endblock %}
