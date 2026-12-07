@@ -1,10 +1,12 @@
 import json
+import logging
 from datetime import date, datetime
 from decimal import Decimal
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import connection
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect
@@ -26,6 +28,68 @@ from accounts.models import UserProfile
 
 from .forms import ProjectForm, TaskItemForm
 from .models import Project, TaskItem
+
+
+logger = logging.getLogger(__name__)
+
+
+def _fetch_customer_credit_lines(cust_codes):
+    """Read SAP OCRD credit/debt lines for the given customer codes.
+
+    The lookup is read-only and fails soft: if SAP is unreachable the page
+    still renders, with blank credit values.
+    """
+    codes = sorted({str(code).strip() for code in cust_codes if code})
+    if not codes:
+        return {}
+
+    try:
+        import pyodbc
+    except ImportError:
+        logger.warning('pyodbc is not installed; SAP credit lines are unavailable.')
+        return {}
+
+    connection_string = (
+        f'DRIVER={{{settings.SAP_DB_DRIVER}}};'
+        f'SERVER={settings.SAP_DB_HOST},{settings.SAP_DB_PORT};'
+        f'DATABASE={settings.SAP_DB_NAME};'
+        f'UID={settings.SAP_DB_USER};'
+        f'PWD={settings.SAP_DB_PASSWORD};'
+        'Encrypt=yes;TrustServerCertificate=yes;'
+    )
+
+    credits = {}
+    sap_connection = None
+    try:
+        sap_connection = pyodbc.connect(connection_string, timeout=5)
+        sap_cursor = sap_connection.cursor()
+        # SQL Server allows at most 2100 parameters per statement.
+        for start in range(0, len(codes), 500):
+            chunk = codes[start:start + 500]
+            placeholders = ', '.join('?' for _ in chunk)
+            sap_cursor.execute(
+                'SELECT OCRD.CardCode, OCRD.CreditLine, OCRD.DebtLine,'
+                ' OCTG.PymntGroup FROM OCRD'
+                ' LEFT JOIN OCTG ON OCRD.GroupNum = OCTG.GroupNum'
+                f' WHERE OCRD.CardCode IN ({placeholders})',
+                chunk,
+            )
+            for card_code, credit_line, debt_line, pymnt_group in (
+                sap_cursor.fetchall()
+            ):
+                credits[card_code] = {
+                    'credit_line': credit_line,
+                    'debt_line': debt_line,
+                    'pymnt_group': pymnt_group,
+                }
+    except Exception:
+        logger.exception('Could not read customer credit lines from SAP OCRD.')
+        return {}
+    finally:
+        if sap_connection is not None:
+            sap_connection.close()
+
+    return credits
 
 
 class OwnerQuerysetMixin(LoginRequiredMixin):
@@ -75,6 +139,45 @@ def _safe_identifier(value):
     if not value or not all(char.isalnum() or char == '_' for char in value):
         raise ValueError(f'Unsafe SQL identifier: {value!r}')
     return value
+
+
+def _changed_columns(before, after):
+    """Return before/after values for the columns whose values changed."""
+    changes = {}
+    for column, new_value in after.items():
+        old_value = before.get(column)
+        if old_value != new_value:
+            changes[column] = {'before': old_value, 'after': new_value}
+    return changes
+
+
+def _log_schedule_activity(
+    cursor,
+    *,
+    user_id,
+    timestamp,
+    log_data,
+    record_id,
+    module='edit_pouring_schedule',
+    action='update',
+):
+    """Insert one audit entry for a schedule change."""
+    database = _safe_identifier(settings.ACTIVITY_LOG_DB)
+    table = _safe_identifier(settings.ACTIVITY_LOG_TABLE)
+    cursor.execute(
+        f'INSERT INTO `{database}`.`{table}`'
+        ' (`log_timestamp`, `log_module`, `log_user`, `log_action`,'
+        ' `log_data`, `record_id`)'
+        ' VALUES (%s, %s, %s, %s, %s, %s)',
+        [
+            timestamp,
+            module,
+            user_id,
+            action,
+            json.dumps(log_data, default=str),
+            record_id,
+        ],
+    )
 
 
 SCHEDULE_FIELDS = (
@@ -168,6 +271,34 @@ EDIT_SCHEDULE_FIELDS = (
     'add_others',
     'vibrator_no',
     'pumpcharge_no',
+)
+
+# Columns shown on the Finance approval page. Edit this tuple when the
+# finance-specific column layout is finalised.
+FINANCE_SCHEDULE_FIELDS = (
+    'o202_id',
+    'priority_no',
+    'cust_name',
+    'cust_code',
+    'proj_name',
+    'proj_code',
+    'contract_no',
+    'po_no',
+    'sched_date',
+    'sched_time',
+    'pour_type',
+    'structure',
+    'batch_vol',
+    'acctg_remarks',
+    'coor_status',
+    'batching_plant',
+    'form_type',
+    'form_no',
+    'book_psi',
+    'book_msa',
+    'book_cd',
+    'book_sp',
+    'design_status',
 )
 
 APPROVAL_STEPS = (
@@ -401,9 +532,25 @@ class ApprovedSchedulesView(LoginRequiredMixin, TemplateView):
 
 
 class EditPouringSchedulesView(LoginRequiredMixin, TemplateView):
-    """Read-only list of schedules modified on the selected date."""
+    """Read-only list of schedules modified on the selected date.
+
+    Finance users see the finance review layout on the same URL instead of
+    the Client Coordinator editing layout.
+    """
 
     template_name = 'workspace/edit_pouring_schedules.html'
+
+    def get_template_names(self):
+        if self._is_finance_user():
+            return ['workspace/finance_schedules.html']
+        return [self.template_name]
+
+    def _is_finance_user(self):
+        """Return True only when the user's assigned role is Finance."""
+        try:
+            return self.request.user.profile.role == UserProfile.Role.FINANCE
+        except ObjectDoesNotExist:
+            return False
 
     def get_selected_date(self):
         raw_date = self.request.GET.get('date', '').strip()
@@ -415,6 +562,9 @@ class EditPouringSchedulesView(LoginRequiredMixin, TemplateView):
         return timezone.localdate()
 
     def get_context_data(self, **kwargs):
+        if self._is_finance_user():
+            return self._get_finance_context(**kwargs)
+
         context = super().get_context_data(**kwargs)
         selected_date = self.get_selected_date()
         database = _safe_identifier(settings.LEGACY_SCHEDULE_DB)
@@ -492,6 +642,74 @@ class EditPouringSchedulesView(LoginRequiredMixin, TemplateView):
         })
         return context
 
+    def _get_finance_context(self, **kwargs):
+        """All schedules for the selected date with Finance review actions."""
+        context = super().get_context_data(**kwargs)
+        selected_date = self.get_selected_date()
+        database = _safe_identifier(settings.LEGACY_SCHEDULE_DB)
+        table = _safe_identifier(settings.LEGACY_SCHEDULE_TABLE)
+        columns = ', '.join(f'`{field}`' for field in FINANCE_SCHEDULE_FIELDS)
+        query = (
+            f'SELECT {columns} FROM `{database}`.`{table}`'
+            ' WHERE `modified_date` = %s'
+            ' ORDER BY `sched_date`, `sched_time`, `o202_id`'
+        )
+
+        with connection.cursor() as cursor:
+            cursor.execute(query, [selected_date])
+            field_names = [column[0] for column in cursor.description]
+            schedules = [
+                dict(zip(field_names, row)) for row in cursor.fetchall()
+            ]
+
+        for schedule in schedules:
+            coor_approved = (
+                str(schedule['coor_status'] or '').strip().lower() == 'approved'
+            )
+            finance_approved = (
+                str(schedule['acctg_remarks'] or '').strip().upper() == 'APPROVED'
+            )
+            schedule['can_approve_finance'] = (
+                coor_approved and not finance_approved
+            )
+            if finance_approved:
+                schedule['finance_status_label'] = 'Approved'
+            elif coor_approved:
+                schedule['finance_status_label'] = 'Pending Finance'
+            else:
+                schedule['finance_status_label'] = 'Pending Client Coordinator'
+            schedule['design_row_class'] = _design_status_class(
+                schedule['design_status']
+            )
+
+        credits = _fetch_customer_credit_lines(
+            schedule.get('cust_code') for schedule in schedules
+        )
+        for schedule in schedules:
+            credit = credits.get(schedule.get('cust_code') or '', {})
+            schedule['credit_line'] = credit.get('credit_line')
+            schedule['debt_line'] = credit.get('debt_line')
+            schedule['pymnt_group'] = credit.get('pymnt_group')
+
+        pour_totals = {}
+        for schedule in schedules:
+            pour_type = schedule['pour_type'] or 'Unassigned'
+            volume = schedule['batch_vol'] or Decimal('0')
+            pour_totals[pour_type] = pour_totals.get(pour_type, Decimal('0')) + volume
+
+        context.update({
+            'selected_date': selected_date,
+            'schedules': schedules,
+            'plant_groups': _group_schedules_by_plant(schedules),
+            'schedule_count': len(schedules),
+            'pour_totals': [
+                {'pour_type': name, 'total_volume': total}
+                for name, total in sorted(pour_totals.items())
+            ],
+            'overall_total': sum(pour_totals.values(), Decimal('0')),
+        })
+        return context
+
     def post(self, request, *args, **kwargs):
         redirect_url = reverse('workspace:edit_pouring_schedules')
         raw_date = request.POST.get('date', '').strip()
@@ -500,6 +718,9 @@ class EditPouringSchedulesView(LoginRequiredMixin, TemplateView):
                 redirect_url = f'{redirect_url}?date={date.fromisoformat(raw_date).isoformat()}'
             except ValueError:
                 pass
+
+        if self._is_finance_user():
+            return self._save_finance_approval(request, redirect_url)
 
         if request.POST.get('action', '').strip() == 'edit':
             return self._save_schedule_edit(request, redirect_url)
@@ -528,15 +749,98 @@ class EditPouringSchedulesView(LoginRequiredMixin, TemplateView):
             " WHERE `o202_id` = %s AND `coor_status` = 'Unapproved'"
         )
 
+        schedule_id = int(raw_id)
+        approved_at = datetime.now()
+
         with connection.cursor() as cursor:
-            cursor.execute(query, [datetime.now(), int(raw_id)])
+            cursor.execute(
+                f'SELECT `coor_status`, `coor_approved_date`'
+                f' FROM `{database}`.`{table}` WHERE `o202_id` = %s',
+                [schedule_id],
+            )
+            before_row = cursor.fetchone()
+
+            cursor.execute(query, [approved_at, schedule_id])
             updated = cursor.rowcount
+
+            if updated and before_row is not None:
+                changes = _changed_columns(
+                    {
+                        'coor_status': before_row[0],
+                        'coor_approved_date': before_row[1],
+                    },
+                    {
+                        'coor_status': 'Approved',
+                        'coor_approved_date': approved_at,
+                    },
+                )
+                if changes:
+                    _log_schedule_activity(
+                        cursor,
+                        user_id=request.user.pk,
+                        timestamp=approved_at,
+                        log_data=changes,
+                        record_id=schedule_id,
+                    )
 
         if updated:
             messages.success(request, 'Schedule approved by the Client Coordinator.')
         else:
             messages.info(request, 'Schedule was already approved or no longer exists.')
 
+        return redirect(redirect_url)
+
+    def _save_finance_approval(self, request, redirect_url):
+        """Approve the Finance step for one schedule row."""
+        raw_id = request.POST.get('o202_id', '').strip()
+        if not raw_id.isdigit():
+            messages.error(request, 'Invalid schedule.')
+            return redirect(redirect_url)
+
+        schedule_id = int(raw_id)
+        approved_at = datetime.now()
+        database = _safe_identifier(settings.LEGACY_SCHEDULE_DB)
+        table = _safe_identifier(settings.LEGACY_SCHEDULE_TABLE)
+        query = (
+            f'UPDATE `{database}`.`{table}`'
+            " SET `acctg_remarks` = 'APPROVED'"
+            " WHERE `o202_id` = %s AND `coor_status` = 'Approved'"
+            " AND (`acctg_remarks` IS NULL OR UPPER(`acctg_remarks`) <> 'APPROVED')"
+        )
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f'SELECT `acctg_remarks`'
+                f' FROM `{database}`.`{table}` WHERE `o202_id` = %s',
+                [schedule_id],
+            )
+            before_row = cursor.fetchone()
+
+            cursor.execute(query, [schedule_id])
+            updated = cursor.rowcount
+
+            if updated and before_row is not None:
+                changes = _changed_columns(
+                    {'acctg_remarks': before_row[0]},
+                    {'acctg_remarks': 'APPROVED'},
+                )
+                if changes:
+                    _log_schedule_activity(
+                        cursor,
+                        user_id=request.user.pk,
+                        timestamp=approved_at,
+                        log_data=changes,
+                        record_id=schedule_id,
+                        module='finance_schedule',
+                    )
+
+        if updated:
+            messages.success(request, 'Schedule approved by Finance.')
+        else:
+            messages.info(
+                request,
+                'Schedule is no longer awaiting Finance approval.',
+            )
         return redirect(redirect_url)
 
     def _save_schedule_edit(self, request, redirect_url):

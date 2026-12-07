@@ -100,7 +100,7 @@
                                 <td class="cell-nowrap">
                                     <div class="row-actions">
                                         {% if schedule.can_approve_coor %}
-                                            <form method="post" class="inline-form">
+                                            <form method="post" class="inline-form" data-confirm-approve>
                                                 {% csrf_token %}
                                                 <input type="hidden" name="action" value="approve">
                                                 <input type="hidden" name="o202_id" value="{{ schedule.o202_id }}">
@@ -136,6 +136,19 @@
         <p class="muted">No schedules were modified on {{ selected_date|date:"F j, Y" }}.</p>
     {% endif %}
 </div>
+
+<dialog id="approve-confirm-dialog" class="confirm-dialog">
+    <form method="dialog">
+        <h2>Approve schedule?</h2>
+        <p class="muted">
+            This will mark the schedule as approved by the Client Coordinator.
+        </p>
+        <div class="confirm-dialog-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-cancel-approve>Cancel</button>
+            <button type="submit" value="confirm" class="btn btn-primary btn-sm">Approve</button>
+        </div>
+    </form>
+</dialog>
 
 <div id="schedule-editor-popover" class="editor-popover" role="dialog" aria-modal="false" hidden>
     <span class="editor-popover-arrow" aria-hidden="true"></span>
@@ -365,6 +378,37 @@
             openPopover(button);
         }
     }
+})();
+</script>
+
+<script>
+(function () {
+    const dialog = document.getElementById('approve-confirm-dialog');
+    if (!dialog) {
+        return;
+    }
+
+    let pendingForm = null;
+
+    document.querySelectorAll('form[data-confirm-approve]').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            pendingForm = form;
+            dialog.returnValue = '';
+            dialog.showModal();
+        });
+    });
+
+    dialog.querySelector('[data-cancel-approve]').addEventListener('click', () => {
+        dialog.close('cancel');
+    });
+
+    dialog.addEventListener('close', () => {
+        if (dialog.returnValue === 'confirm' && pendingForm) {
+            pendingForm.submit();
+        }
+        pendingForm = null;
+    });
 })();
 </script>
 {% endblock %}

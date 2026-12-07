@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Pouring Schedules | DPS Workspace{% endblock %}
+
+{% block main_class %} main-full{% endblock %}
+{% block body_class %} class="page-full"{% endblock %}
+
+{% block content %}
+<div class="page-header page-header-min">
+    <div>
+        <h1>Edit Pouring Schedules</h1>
+        <p class="muted">Finance view — all pouring schedules for the selected date.</p>
+    </div>
+</div>
+
+<form method="get" class="card filter-bar-date">
+    <label class="date-field">
+        <span class="stat-label">Modified date</span>
+        <input type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" onchange="this.form.submit()">
+    </label>
+    <button type="submit" class="btn btn-primary">Show</button>
+    <span class="muted">
+        {{ schedule_count }} schedule{{ schedule_count|pluralize }} found
+    </span>
+</form>
+
+{% if pour_totals %}
+    <div class="stats-grid pour-cards">
+        {% for item in pour_totals %}
+            <div class="card pour-card">
+                <span class="stat-label">{{ item.pour_type }}</span>
+                <span class="stat-value">{{ item.total_volume|floatformat:"-2" }} m³</span>
+            </div>
+        {% endfor %}
+        <div class="card pour-card pour-card-total">
+            <span class="stat-label">Overall</span>
+            <span class="stat-value">{{ overall_total|floatformat:"-2" }} m³</span>
+        </div>
+    </div>
+{% endif %}
+
+<div class="card card-table mt-md">
+    {% if schedules %}
+        <h2 class="plant-heading">Schedule details</h2>
+        {% for group in plant_groups %}
+            <h3 class="plant-heading">{{ group.plant|default:"Unassigned" }}</h3>
+            <div class="table-wrap">
+                <table class="data-table edit-schedule-table">
+                    <colgroup>
+                        <col style="width: 20%">
+                        <col style="width: 10%">
+                        <col style="width: 7%">
+                        <col style="width: 10%">
+                        <col style="width: 8%">
+                        <col style="width: 6%">
+                        <col style="width: 15%">
+                        <col style="width: 12%">
+                        <col style="width: 12%">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th>Customer / Project</th>
+                            <th>Contract / PO</th>
+                            <th>Pouring Type</th>
+                            <th>Structure</th>
+                            <th>Schedule</th>
+                            <th>Volume</th>
+                            <th>Design Mix<br><span class="th-sub">(PSI, MSA, C, S)</span></th>
+                            <th>Design Status</th>
+                            <th>Form #</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for schedule in group.schedules %}
+                            <tr class="{{ schedule.design_row_class }}">
+                                <td class="customer-cell">
+                                    <span class="item-title" title="{{ schedule.cust_name|default:'' }}">{% if schedule.priority_no is not None %}{{ schedule.priority_no }} - {% endif %}{{ schedule.cust_name|default:"—" }}</span>
+                                    <span class="cell-sub">
+                                        {{ schedule.proj_name|default:"—" }}{% if schedule.proj_code %} · {{ schedule.proj_code }}{% endif %}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="cell-line">Contract # : {{ schedule.contract_no|default:"—" }}</span>
+                                    <span class="cell-line cell-sub">PO # : {{ schedule.po_no|default:"—" }}</span>
+                                </td>
+                                <td>{{ schedule.pour_type|default:"—" }}</td>
+                                <td class="cell-note">{{ schedule.structure|default:"—" }}</td>
+                                <td class="cell-nowrap">
+                                    <span class="cell-line">{{ schedule.sched_date|date:"M j, Y"|default:"—" }}</span>
+                                    <span class="cell-line cell-sub">{{ schedule.sched_time|default:"—" }}</span>
+                                </td>
+                                <td>{{ schedule.batch_vol|default_if_none:"—" }}</td>
+                                <td class="cell-nowrap">
+                                    <span class="design-mix">{{ schedule.book_psi|default:"—" }} · {{ schedule.book_msa|default:"—" }} · {{ schedule.book_cd|default:"—" }} · {{ schedule.book_sp|default:"—" }}</span>
+                                </td>
+                                <td class="cell-nowrap">{{ schedule.design_status|default:"—" }}</td>
+                                <td class="cell-nowrap">
+                                    {% if schedule.form_type or schedule.form_no %}
+                                        {{ schedule.form_type|default:"" }}{% if schedule.form_type and schedule.form_no %}-{% endif %}{{ schedule.form_no|default:"" }}
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr class="plant-total-row">
+                            <td colspan="5">Total — {{ group.plant|default:"Unassigned" }}</td>
+                            <td>{{ group.total_volume|floatformat:"-2" }} m³</td>
+                            <td colspan="3"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        {% endfor %}
+    {% else %}
+        <p class="muted">No schedules were modified on {{ selected_date|date:"F j, Y" }}.</p>
+    {% endif %}
+</div>
+
+<div class="card card-table mt-md">
+    {% if schedules %}
+        <h2 class="plant-heading">Finance Approval</h2>
+        {% for group in plant_groups %}
+            <h3 class="plant-heading">{{ group.plant|default:"Unassigned" }}</h3>
+            <div class="table-wrap">
+                <table class="data-table schedule-table">
+                    <colgroup>
+                        <col style="width: 24%">
+                        <col style="width: 16%">
+                        <col style="width: 13%">
+                        <col style="width: 13%">
+                        <col style="width: 14%">
+                        <col style="width: 10%">
+                        <col style="width: 10%">
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th>Customer / Project</th>
+                            <th>Contract / PO</th>
+                            <th>Credit Line</th>
+                            <th>Debt Line</th>
+                            <th>Payment Group</th>
+                            <th>ACCTG Remarks</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for schedule in group.schedules %}
+                            <tr>
+                                <td class="customer-cell">
+                                    <span class="item-title" title="{{ schedule.cust_name|default:'' }}">{% if schedule.priority_no is not None %}{{ schedule.priority_no }} - {% endif %}{{ schedule.cust_name|default:"—" }}</span>
+                                    <span class="cell-sub">
+                                        {{ schedule.proj_name|default:"—" }}{% if schedule.proj_code %} · {{ schedule.proj_code }}{% endif %}
+                                    </span>
+                                </td>
+                                <td>
+                                    <span class="cell-line">Contract # : {{ schedule.contract_no|default:"—" }}</span>
+                                    <span class="cell-line cell-sub">PO # : {{ schedule.po_no|default:"—" }}</span>
+                                </td>
+                                <td class="cell-nowrap">
+                                    {% if schedule.credit_line is not None %}{{ schedule.credit_line|floatformat:"2g" }}{% else %}—{% endif %}
+                                </td>
+                                <td class="cell-nowrap">
+                                    {% if schedule.debt_line is not None %}{{ schedule.debt_line|floatformat:"2g" }}{% else %}—{% endif %}
+                                </td>
+                                <td class="cell-note">{{ schedule.acctg_remarks|default:"—" }}</td>
+                                <td class="cell-nowrap">
+                                    <div class="row-actions">
+                                        {% if schedule.can_approve_finance %}
+                                            <form method="post" class="inline-form" data-confirm-approve>
+                                                {% csrf_token %}
+                                                <input type="hidden" name="o202_id" value="{{ schedule.o202_id }}">
+                                                <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+                                                <button type="submit" class="btn btn-primary btn-sm">Approve</button>
+                                            </form>
+                                        {% else %}
+                                            <span class="muted">{{ schedule.finance_status_label }}</span>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endfor %}
+    {% endif %}
+</div>
+
+<dialog id="finance-approve-confirm-dialog" class="confirm-dialog">
+    <form method="dialog">
+        <h2>Approve finance step?</h2>
+        <p class="muted">
+            This will mark the schedule's ACCTG Remarks as APPROVED.
+        </p>
+        <div class="confirm-dialog-actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-cancel-approve>Cancel</button>
+            <button type="submit" value="confirm" class="btn btn-primary btn-sm">Approve</button>
+        </div>
+    </form>
+</dialog>
+
+<script>
+(function () {
+    const dialog = document.getElementById('finance-approve-confirm-dialog');
+    if (!dialog) {
+        return;
+    }
+
+    let pendingForm = null;
+
+    document.querySelectorAll('form[data-confirm-approve]').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            pendingForm = form;
+            dialog.returnValue = '';
+            dialog.showModal();
+        });
+    });
+
+    dialog.querySelector('[data-cancel-approve]').addEventListener('click', () => {
+        dialog.close('cancel');
+    });
+
+    dialog.addEventListener('close', () => {
+        if (dialog.returnValue === 'confirm' && pendingForm) {
+            pendingForm.submit();
+        }
+        pendingForm = null;
+    });
+})();
+</script>
+{% endblock %}

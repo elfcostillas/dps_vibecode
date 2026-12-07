@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
@@ -17,6 +18,7 @@ from .views import (
     EDITABLE_SCHEDULE_FIELDS,
     EDIT_SCHEDULE_FIELDS,
     EditPouringSchedulesView,
+    FINANCE_SCHEDULE_FIELDS,
     _approval_steps,
     _design_status_class,
     _group_schedules_by_plant,
@@ -525,8 +527,8 @@ class CoordinatorApprovalTests(TestCase):
         )
         assign_user_role(self.coordinator, UserProfile.Role.CLIENT_COORDINATOR)
 
-        self.finance = User.objects.create_user(username='finance', password='secret123')
-        assign_user_role(self.finance, UserProfile.Role.FINANCE)
+        self.other = User.objects.create_user(username='other-role', password='secret123')
+        assign_user_role(self.other, UserProfile.Role.QUALITY_ASSURANCE)
 
         self.admin = User.objects.create_user(username='admin', password='secret123')
         assign_user_role(self.admin, UserProfile.Role.ADMINISTRATOR)
@@ -545,19 +547,28 @@ class CoordinatorApprovalTests(TestCase):
 
         return response
 
-    def _post(self, user, data, rowcount=1):
+    def _post(self, user, data, rowcount=1, before=('Unapproved', None)):
         request = RequestFactory().post('/edit-pouring-schedules', data)
         request.user = user
         request._messages = CookieStorage(request)
 
         cursor = MagicMock()
         cursor.rowcount = rowcount
+        cursor.fetchone.return_value = before
 
         with patch('workspace.views.connection') as connection_mock:
             connection_mock.cursor.return_value.__enter__.return_value = cursor
             response = EditPouringSchedulesView.as_view()(request)
 
         return response, cursor, request
+
+    @staticmethod
+    def _execute_call(cursor, keyword):
+        for call in cursor.execute.call_args_list:
+            sql, params = call[0]
+            if sql.lstrip().upper().startswith(keyword):
+                return sql, params
+        raise AssertionError(f'No {keyword} query was executed.')
 
     def test_coordinator_sees_approve_for_unapproved(self):
         response = self._get_context(self.coordinator, self._row())
@@ -568,7 +579,7 @@ class CoordinatorApprovalTests(TestCase):
         self.assertTrue(response.context_data['schedules'][0]['can_approve_coor'])
 
     def test_other_roles_do_not_see_approve(self):
-        response = self._get_context(self.finance, self._row())
+        response = self._get_context(self.other, self._row())
         self.assertFalse(response.context_data['schedules'][0]['can_approve_coor'])
 
     def test_no_approve_button_when_already_approved(self):
@@ -584,16 +595,42 @@ class CoordinatorApprovalTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn('date=2026-12-03', response.url)
 
-        sql, params = cursor.execute.call_args[0]
+        sql, params = self._execute_call(cursor, 'UPDATE')
         self.assertIn("`coor_status` = 'Approved'", sql)
         self.assertIn('`coor_approved_date` = %s', sql)
         self.assertIn("`coor_status` = 'Unapproved'", sql)
         self.assertEqual(params[1], 123)
         self.assertIsInstance(params[0], datetime)
 
+    def test_coordinator_approval_writes_activity_log(self):
+        response, cursor, _ = self._post(
+            self.coordinator,
+            {'o202_id': '123', 'date': '2026-12-03'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+
+        sql, params = self._execute_call(cursor, 'INSERT')
+        self.assertIn('`dps`.`activity_log`', sql)
+        self.assertEqual(params[1], 'edit_pouring_schedule')
+        self.assertEqual(params[2], self.coordinator.pk)
+        self.assertEqual(params[3], 'update')
+        self.assertEqual(params[5], 123)
+
+        log_data = json.loads(params[4])
+        self.assertEqual(
+            log_data['coor_status'],
+            {'before': 'Unapproved', 'after': 'Approved'},
+        )
+        self.assertEqual(log_data['coor_approved_date']['before'], None)
+        self.assertEqual(
+            log_data['coor_approved_date']['after'],
+            str(params[0]),
+        )
+
     def test_non_coordinator_cannot_approve(self):
         response, cursor, _ = self._post(
-            self.finance,
+            self.other,
             {'o202_id': '123', 'date': '2026-12-03'},
         )
 
@@ -661,10 +698,10 @@ class ScheduleEditorTests(TestCase):
         )
         assign_user_role(self.coordinator, UserProfile.Role.CLIENT_COORDINATOR)
 
-        self.finance = User.objects.create_user(
-            username='editor-finance', password='secret123',
+        self.other = User.objects.create_user(
+            username='editor-other', password='secret123',
         )
-        assign_user_role(self.finance, UserProfile.Role.FINANCE)
+        assign_user_role(self.other, UserProfile.Role.QUALITY_ASSURANCE)
 
         self.admin = User.objects.create_user(
             username='editor-admin', password='secret123',
@@ -699,6 +736,14 @@ class ScheduleEditorTests(TestCase):
 
         return response, cursor, request
 
+    @staticmethod
+    def _execute_call(cursor, keyword):
+        for call in cursor.execute.call_args_list:
+            sql, params = call[0]
+            if sql.lstrip().upper().startswith(keyword):
+                return sql, params
+        raise AssertionError(f'No {keyword} query was executed.')
+
     def test_coordinator_and_administrator_can_edit(self):
         for user in (self.coordinator, self.admin):
             response = self._get_context(user)
@@ -707,7 +752,7 @@ class ScheduleEditorTests(TestCase):
             )
 
     def test_other_roles_cannot_edit(self):
-        response = self._get_context(self.finance)
+        response = self._get_context(self.other)
         self.assertFalse(
             response.context_data['schedules'][0]['can_edit_schedule'],
         )
@@ -763,7 +808,7 @@ class ScheduleEditorTests(TestCase):
         self.assertIsNone(params[index['add_others']])
 
     def test_non_permitted_role_cannot_save(self):
-        response, cursor, _ = self._post(self.finance, self._form())
+        response, cursor, _ = self._post(self.other, self._form())
 
         self.assertEqual(response.status_code, 302)
         cursor.execute.assert_not_called()
@@ -809,5 +854,233 @@ class ScheduleEditorTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        sql = cursor.execute.call_args[0][0]
+        sql, _ = self._execute_call(cursor, 'UPDATE')
         self.assertIn("`coor_status` = 'Approved'", sql)
+
+
+class FinanceEditViewTests(TestCase):
+    """Finance role gets a finance-specific layout on the edit URL."""
+
+    @staticmethod
+    def _finance_row(acctg_remarks='Unapproved', coor_status='Approved'):
+        return (
+            123, 1, 'Customer A', 'CUST-001', 'Project A', 'P-001', 'C-1',
+            'PO-1', date(2026, 12, 7), '08:30', 'Structural', 'Beam',
+            Decimal('12.5'), acctg_remarks, coor_status, 'Plant 3',
+            'B', 101, '4000', '3/4', '28D', 'S6', 'Okay',
+        )
+
+    @staticmethod
+    def _edit_row():
+        return (
+            123, 1, 'P-001', 'Project A', 'Customer A', 'C-1', 'PO-1',
+            'Structural', 'Beam', date(2026, 12, 3), '08:30',
+            Decimal('12.5'), 'Plant 3', 'Unapproved', 'APPROVED',
+            'QC 7', 'Okay', 'Approved', 'Unapproved',
+            'Okay', '4000', '3/4', '28D', 'S6', 10041674,
+            'Yes', 'OK', 'Test remarks', '2', '1', '1', '2', 'None', 3, 1,
+        )
+
+    def setUp(self):
+        self.finance = User.objects.create_user(
+            username='finance-user', password='secret123',
+        )
+        assign_user_role(self.finance, UserProfile.Role.FINANCE)
+
+        self.coordinator = User.objects.create_user(
+            username='finance-coordinator', password='secret123',
+        )
+        assign_user_role(
+            self.coordinator,
+            UserProfile.Role.CLIENT_COORDINATOR,
+        )
+
+        self.admin = User.objects.create_user(
+            username='finance-admin', password='secret123',
+        )
+        assign_user_role(self.admin, UserProfile.Role.ADMINISTRATOR)
+
+    def _get_context(self, user, row=None):
+        is_finance = user == self.finance
+        fields = (
+            FINANCE_SCHEDULE_FIELDS if is_finance else EDIT_SCHEDULE_FIELDS
+        )
+        if row is None:
+            row = self._finance_row() if is_finance else self._edit_row()
+        cursor = MagicMock()
+        cursor.description = [(field,) for field in fields]
+        cursor.fetchall.return_value = [row]
+
+        request = RequestFactory().get('/edit-pouring-schedules?date=2026-12-07')
+        request.user = user
+
+        credit_lines = {
+            'CUST-001': {
+                'credit_line': Decimal('5000000'),
+                'debt_line': Decimal('250000'),
+            },
+        }
+        with patch(
+            'workspace.views._fetch_customer_credit_lines',
+            return_value=credit_lines,
+        ), patch('workspace.views.connection') as connection_mock:
+            connection_mock.cursor.return_value.__enter__.return_value = cursor
+            response = EditPouringSchedulesView.as_view()(request)
+
+        return response, cursor
+
+    def _post(self, user, data, rowcount=1, before=('Unapproved',)):
+        request = RequestFactory().post('/edit-pouring-schedules', data)
+        request.user = user
+        request._messages = CookieStorage(request)
+
+        cursor = MagicMock()
+        cursor.rowcount = rowcount
+        cursor.fetchone.return_value = before
+
+        with patch('workspace.views.connection') as connection_mock:
+            connection_mock.cursor.return_value.__enter__.return_value = cursor
+            response = EditPouringSchedulesView.as_view()(request)
+
+        return response, cursor, request
+
+    @staticmethod
+    def _execute_call(cursor, keyword):
+        for call in cursor.execute.call_args_list:
+            sql, params = call[0]
+            if sql.lstrip().upper().startswith(keyword):
+                return sql, params
+        raise AssertionError(f'No {keyword} query was executed.')
+
+    def test_finance_uses_finance_layout_on_edit_url(self):
+        response, cursor = self._get_context(self.finance)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Finance view')
+        self.assertContains(response, 'Modified date')
+        self.assertEqual(
+            response.context_data['schedules'][0]['o202_id'],
+            123,
+        )
+
+        sql, params = cursor.execute.call_args[0]
+        where = sql.split('WHERE', 1)[1]
+        self.assertIn('`modified_date` = %s', sql)
+        self.assertNotIn("`coor_status` = 'Approved'", where)
+        self.assertNotIn('acctg_remarks', where)
+        self.assertEqual(params, [date(2026, 12, 7)])
+        self.assertTrue(
+            response.context_data['schedules'][0]['can_approve_finance']
+        )
+        self.assertEqual(
+            [group['plant'] for group in response.context_data['plant_groups']],
+            ['Plant 3'],
+        )
+        self.assertEqual(
+            response.context_data['plant_groups'][0]['total_volume'],
+            Decimal('12.5'),
+        )
+        self.assertContains(response, 'Plant 3')
+        self.assertContains(response, 'Schedule details')
+        self.assertContains(response, 'Finance Approval')
+        self.assertContains(response, 'Credit Line')
+        self.assertContains(response, 'Debt Line')
+        self.assertContains(response, '5,000,000.00')
+        self.assertContains(response, '250,000.00')
+        self.assertContains(response, 'Design Mix')
+        self.assertContains(response, '4000')
+        self.assertEqual(
+            response.context_data['schedules'][0]['credit_line'],
+            Decimal('5000000'),
+        )
+        self.assertEqual(
+            response.context_data['schedules'][0]['debt_line'],
+            Decimal('250000'),
+        )
+        self.assertEqual(
+            response.context_data['schedules'][0]['design_row_class'],
+            'row-design-okay',
+        )
+
+    def test_finance_review_flags_pending_client_coordinator(self):
+        response, _ = self._get_context(
+            self.finance,
+            row=self._finance_row(coor_status='Unapproved'),
+        )
+        schedule = response.context_data['schedules'][0]
+
+        self.assertFalse(schedule['can_approve_finance'])
+        self.assertEqual(
+            schedule['finance_status_label'],
+            'Pending Client Coordinator',
+        )
+
+    def test_finance_review_flags_already_approved(self):
+        response, _ = self._get_context(
+            self.finance,
+            row=self._finance_row(acctg_remarks='APPROVED'),
+        )
+        schedule = response.context_data['schedules'][0]
+
+        self.assertFalse(schedule['can_approve_finance'])
+        self.assertEqual(schedule['finance_status_label'], 'Approved')
+
+    def test_administrator_keeps_edit_layout(self):
+        response, cursor = self._get_context(self.admin)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Schedules modified on the selected date.')
+        sql = cursor.execute.call_args[0][0]
+        self.assertIn('`modified_date` = %s', sql)
+
+    def test_finance_approval_updates_row_and_writes_log(self):
+        response, cursor, _ = self._post(
+            self.finance,
+            {'o202_id': '123', 'date': '2026-12-07'},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('date=2026-12-07', response.url)
+
+        update_sql, update_params = self._execute_call(cursor, 'UPDATE')
+        self.assertIn("SET `acctg_remarks` = 'APPROVED'", update_sql)
+        self.assertEqual(update_params, [123])
+
+        insert_sql, insert_params = self._execute_call(cursor, 'INSERT')
+        self.assertIn('`dps`.`activity_log`', insert_sql)
+        self.assertEqual(insert_params[1], 'finance_schedule')
+        self.assertEqual(insert_params[2], self.finance.pk)
+        self.assertEqual(insert_params[3], 'update')
+        self.assertEqual(insert_params[5], 123)
+
+        log_data = json.loads(insert_params[4])
+        self.assertEqual(
+            log_data['acctg_remarks'],
+            {'before': 'Unapproved', 'after': 'APPROVED'},
+        )
+
+    def test_finance_already_approved_row_reports_no_change(self):
+        response, cursor, request = self._post(
+            self.finance,
+            {'o202_id': '123'},
+            rowcount=0,
+            before=('APPROVED',),
+        )
+
+        self.assertEqual(response.status_code, 302)
+        stored = [str(message) for message in request._messages]
+        self.assertTrue(
+            any('no longer awaiting Finance approval' in message for message in stored)
+        )
+        self.assertFalse(
+            any(
+                call[0][0].lstrip().upper().startswith('INSERT')
+                for call in cursor.execute.call_args_list
+            )
+        )
+
+    def test_finance_invalid_schedule_id_is_rejected(self):
+        response, cursor, _ = self._post(self.finance, {'o202_id': 'abc'})
+
+        self.assertEqual(response.status_code, 302)
+        cursor.execute.assert_not_called()

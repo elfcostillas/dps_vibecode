@@ -177,6 +177,19 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LEGACY_SCHEDULE_DB = os.environ.get('LEGACY_SCHEDULE_DB', 'jlr_regner_db_test')
 LEGACY_SCHEDULE_TABLE = os.environ.get('LEGACY_SCHEDULE_TABLE', 'batch_scheduled_sap')
 
+# SAP Business One SQL Server database used for read-only lookups such as the
+# customer credit line and debt line on OCRD.
+SAP_DB_DRIVER = os.environ.get('SAP_DB_DRIVER', 'ODBC Driver 18 for SQL Server')
+SAP_DB_HOST = os.environ.get('SAP_DB_HOST', '172.17.56.117')
+SAP_DB_PORT = os.environ.get('SAP_DB_PORT', '1433')
+SAP_DB_NAME = os.environ.get('SAP_DB_NAME', 'SBOLIVE_JLRC')
+SAP_DB_USER = os.environ.get('SAP_DB_USER', 'sa')
+SAP_DB_PASSWORD = os.environ.get('SAP_DB_PASSWORD', 'Sb1@JLRC')
+
+# Activity log table used to audit schedule changes.
+ACTIVITY_LOG_DB = os.environ.get('ACTIVITY_LOG_DB', 'dps')
+ACTIVITY_LOG_TABLE = os.environ.get('ACTIVITY_LOG_TABLE', 'activity_log')
+
 # Email
 # https://docs.djangoproject.com/en/5.2/topics/email/
 
